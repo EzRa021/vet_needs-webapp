@@ -27,7 +27,18 @@ import { cn } from "@/lib/utils"
 // method:     'delivery' or 'pickup'
 // showPrices: each area's price beside it (fixed-price states only); for
 //             pickup, its store is shown instead
-export default function AreaPicker({ id, value, onChange, areas, stores, method, showPrices = true, invalid }) {
+// perItem:    the shop charges door delivery per item (036): "₦3,000 per item"
+export default function AreaPicker({
+  id,
+  value,
+  onChange,
+  areas,
+  stores,
+  method,
+  showPrices = true,
+  perItem = false,
+  invalid,
+}) {
   const [open, setOpen] = useState(false)
   const chosen = areas.find((a) => a.id === value) || null
   const storeName = (storeId) => stores.find((s) => s.id === storeId)?.name || null
@@ -42,7 +53,8 @@ export default function AreaPicker({ id, value, onChange, areas, stores, method,
   const detail = (area) => {
     if (method === "pickup") return storeName(area.storeId)
     if (!showPrices) return null
-    return area.deliveryFee === null ? "Pickup only" : formatNaira(area.deliveryFee)
+    if (area.deliveryFee === null) return "Pickup only"
+    return perItem ? `${formatNaira(area.deliveryFee)} per item` : formatNaira(area.deliveryFee)
   }
 
   // One group per city, in name order ("Ibadan", or "Ikeja" and "Lekki"…).

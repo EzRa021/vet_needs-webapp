@@ -113,6 +113,7 @@ export default function ProductForm({ product }) {
       compare_at_price: product.compare_at_price ?? "",
       cost_price: product.cost_price ?? "",
       weight_kg: product.weight_grams ? String(product.weight_grams / 1000) : "",
+      delivery_fee_per_item: product.delivery_fee_per_item ?? "",
       attributes: product.attributes || {},
       tags: product.tags || [],
     })
@@ -120,6 +121,11 @@ export default function ProductForm({ product }) {
 
   const set = (k) => (v) => setForm((f) => ({ ...f, [k]: v }))
   const setInput = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }))
+
+  // 036: whether the shop charges door delivery per item, so the per-product
+  // fee can say if it's in use right now.
+  const feeRow = Array.isArray(settings) ? settings.find((s) => s.key === "delivery_fee_mode") : null
+  const perItemDelivery = (feeRow ? feeRow.value : settings?.delivery_fee_mode) === "per_item"
 
   const categories = flatten(tree || [])
   const isKg = form.unit_type === "kg"
@@ -171,8 +177,15 @@ export default function ProductForm({ product }) {
       return
     }
 
+    const ownFee = form.delivery_fee_per_item ?? ""
+    if (ownFee !== "" && !(Number(ownFee) >= 0 && Number(ownFee) <= 10_000_000)) {
+      setError("The delivery fee per item must be 0 or more. Leave it empty to use the area's price.")
+      window.scrollTo({ top: 0, behavior: "smooth" })
+      return
+    }
+
     try {
-      const { stock, category_id, weight_kg, ...rest } = form
+      const { stock, category_id, weight_kg, delivery_fee_per_item, ...rest } = form
       const picked = category_id === NO_CATEGORY ? null : category_id
 
       const saved = await save.mutateAsync({
@@ -188,6 +201,11 @@ export default function ProductForm({ product }) {
         // and silently revert their adjustment, logging a reasonless change on
         // top. Stock moves through adjust_stock() (021) or not at all.
         ...(isEdit ? {} : { stock }),
+        // Sent when it has a value, or the product already has the column
+        // (036 has run): before 036, sending it would fail every save.
+        ...(ownFee !== "" || (product && "delivery_fee_per_item" in product)
+          ? { delivery_fee_per_item: ownFee === "" ? null : Number(ownFee) }
+          : {}),
         // ── THE CATEGORY GOES UP ONLY WHEN IT CHANGED ────────────────────────
         //
         // PATCH is a partial and an absent key means "leave this column
@@ -466,6 +484,33 @@ export default function ProductForm({ product }) {
                     </FieldDescription>
                   </Field>
                 )}
+
+                <Field>
+                  <FieldLabel htmlFor="p-delivery-fee">Delivery fee per item (optional)</FieldLabel>
+                  <div className="relative w-40">
+                    <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">
+                      ₦
+                    </span>
+                    <Input
+                      id="p-delivery-fee"
+                      type="number"
+                      inputMode="decimal"
+                      step="0.01"
+                      min="0"
+                      placeholder="Area price"
+                      value={form.delivery_fee_per_item ?? ""}
+                      onChange={setInput("delivery_fee_per_item")}
+                      className="pl-7 tabular-nums"
+                    />
+                  </div>
+                  <FieldDescription>
+                    When door delivery is charged per item, each one of this product costs this instead
+                    of the customer&apos;s area price. Leave empty to use the area price.{" "}
+                    {perItemDelivery
+                      ? "The shop charges per item now."
+                      : "The shop charges once per order now, so this isn't used until that changes in Settings."}
+                  </FieldDescription>
+                </Field>
 
                 <div className="grid gap-4 sm:grid-cols-2">
                   <Field>

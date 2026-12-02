@@ -152,6 +152,14 @@ export default function DeliveryDetails({ order }) {
         {fee !== null && (
           <Line icon={Banknote} label={isPickup ? "Pickup fee charged" : "Delivery price charged"}>
             <span className="tabular-nums">{fee > 0 ? formatNaira(fee) : "Free"}</span>
+            {/* Per item (036): how the fee was made up, as charged. */}
+            {!isPickup && d.fee_mode === "per_item" && d.units ? (
+              <span className="block text-xs text-muted-foreground tabular-nums">
+                {d.custom
+                  ? `Per item: ${d.units} ${d.units === 1 ? "item" : "items"}, some at their own fee`
+                  : `${formatNaira(d.rate)} per item × ${d.units}`}
+              </span>
+            ) : null}
           </Line>
         )}
 

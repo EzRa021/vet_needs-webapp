@@ -52,6 +52,8 @@ function buildPayload(body) {
 
   num('price')
   num('compare_at_price')
+  // 036: the product's own door-delivery fee per item (null = area's price).
+  num('delivery_fee_per_item', { max: 10_000_000 })
   num('cost_price')
   num('vat_rate', { max: 100 })
   num('stock')
@@ -229,6 +231,9 @@ export function friendlyItemError(error) {
   }
   if (msg.includes('items_slug_key') || (msg.includes('duplicate') && msg.includes('slug'))) {
     return 'A product with a very similar name already exists. Try a more specific name.'
+  }
+  if (msg.includes('delivery_fee_per_item')) {
+    return 'Saving a delivery fee per item needs migration 036. Run it in Supabase, or leave the fee empty.'
   }
   if (msg.includes('items_stock_non_negative')) {
     return 'Stock cannot be negative.'

@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useState } from "react"
+import Link from "next/link"
 import { TriangleAlert, ShieldCheck, Save, Info, MailCheck, Send } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
@@ -10,7 +11,17 @@ import { Spinner } from "@/components/ui/spinner"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
-import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field"
+import {
+  Field,
+  FieldContent,
+  FieldDescription,
+  FieldGroup,
+  FieldLabel,
+  FieldSet,
+  FieldLegend,
+  FieldTitle,
+} from "@/components/ui/field"
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import {
   useAdminSettings,
   useOrderAlertStatus,
@@ -25,7 +36,29 @@ const raw = (v) => (v === null || v === undefined ? "" : String(v))
 
 // Settings that may not have a row yet (added after the seed). The form still
 // edits them; the first save creates the row.
-const EXTRA_KEYS = ["order_alert_email"]
+const EXTRA_KEYS = ["order_alert_email", "delivery_fee_mode"]
+
+// What a setting reads as before it has a row.
+const DEFAULTS = { delivery_fee_mode: "per_order" }
+const savedValue = (row, key) => raw(row?.value) || DEFAULTS[key] || ""
+
+// Door delivery (036): how an area's price is applied. The example uses one
+// area and one cart so the two options can be compared at a glance.
+const FEE_MODES = [
+  {
+    value: "per_order",
+    title: "Fixed per order",
+    description: "The customer's area price once, however many items they buy.",
+    example: "Area ₦3,000, 3 items → ₦3,000",
+  },
+  {
+    value: "per_item",
+    title: "Per item",
+    description:
+      "The area price for every item. A product with its own delivery fee per item uses that instead. Items sold by weight count as one.",
+    example: "Area ₦3,000, 3 items → ₦9,000",
+  },
+]
 
 const list = (emails) => (emails?.length ? emails.join(", ") : "")
 
@@ -43,6 +76,7 @@ export default function AdminSettingsPage() {
     if (!settings) return
     const next = {}
     for (const s of settings) next[s.key] = raw(s.value)
+    for (const [k, v] of Object.entries(DEFAULTS)) next[k] = next[k] || v
     setForm(next)
   }, [settings])
 
@@ -50,7 +84,7 @@ export default function AdminSettingsPage() {
 
   const byKey = Object.fromEntries((settings || []).map((s) => [s.key, s]))
   const keys = [...new Set([...(settings || []).map((s) => s.key), ...EXTRA_KEYS])]
-  const dirty = settings && keys.some((k) => raw(byKey[k]?.value) !== (form[k] ?? ""))
+  const dirty = settings && keys.some((k) => savedValue(byKey[k], k) !== (form[k] ?? ""))
   const alertDirty = raw(byKey.order_alert_email?.value) !== (form.order_alert_email ?? "")
   const alertInfo = alertStatus.data
 
@@ -201,25 +235,51 @@ export default function AdminSettingsPage() {
           <Card>
             <CardHeader>
               <CardTitle className="text-base">Checkout</CardTitle>
-              <CardDescription>Shipping and tax defaults.</CardDescription>
+              <CardDescription>Delivery and tax.</CardDescription>
             </CardHeader>
             <CardContent>
               <FieldGroup>
-                <Field>
-                  <FieldLabel htmlFor="shipping_flat_fee">Flat shipping fee (₦)</FieldLabel>
-                  <Input
-                    id="shipping_flat_fee"
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    value={form.shipping_flat_fee ?? ""}
-                    onChange={setInput("shipping_flat_fee")}
-                  />
+                {/* Replaces "Flat shipping fee", which nothing has charged since
+                    029: door delivery is priced by area (Delivery page). This
+                    says how that price is applied. */}
+                <FieldSet>
+                  <FieldLegend variant="label">Door delivery price</FieldLegend>
                   <FieldDescription>
-                    Charged on every order. Currently{" "}
-                    {formatNaira(Number(form.shipping_flat_fee) || 0)}.
+                    Each area&apos;s price is set on the{" "}
+                    <Link href="/admin/shipping" className="text-primary underline-offset-4 hover:underline">
+                      Delivery page
+                    </Link>
+                    . Choose how it&apos;s charged. Checkout uses the new choice straight away.
                   </FieldDescription>
-                </Field>
+                  <RadioGroup
+                    value={form.delivery_fee_mode || "per_order"}
+                    onValueChange={(v) => setForm((f) => ({ ...f, delivery_fee_mode: v }))}
+                    className="gap-3"
+                  >
+                    {FEE_MODES.map((m) => (
+                      <FieldLabel
+                        key={m.value}
+                        htmlFor={`fee-mode-${m.value}`}
+                        className="cursor-pointer has-[[data-state=checked]]:border-primary has-[[data-state=checked]]:bg-primary/5"
+                      >
+                        <Field orientation="horizontal">
+                          <FieldContent>
+                            <FieldTitle>{m.title}</FieldTitle>
+                            <FieldDescription>{m.description}</FieldDescription>
+                            <span className="text-xs font-medium tabular-nums text-foreground">
+                              {m.example}
+                            </span>
+                          </FieldContent>
+                          <RadioGroupItem value={m.value} id={`fee-mode-${m.value}`} />
+                        </Field>
+                      </FieldLabel>
+                    ))}
+                  </RadioGroup>
+                  <FieldDescription>
+                    States where the fee is agreed by call or WhatsApp, and store pickup fees, aren&apos;t
+                    affected.
+                  </FieldDescription>
+                </FieldSet>
 
                 <Field>
                   <FieldLabel htmlFor="free_shipping_threshold">Free shipping over (₦)</FieldLabel>
@@ -232,7 +292,9 @@ export default function AdminSettingsPage() {
                     onChange={setInput("free_shipping_threshold")}
                     placeholder="Disabled"
                   />
-                  <FieldDescription>Leave blank to always charge shipping.</FieldDescription>
+                  <FieldDescription>
+                    Door delivery is free once the cart reaches this. Leave blank to always charge it.
+                  </FieldDescription>
                 </Field>
 
                 <Field>
@@ -339,7 +401,7 @@ export default function AdminSettingsPage() {
         <Info />
         <AlertTitle>Where these are used</AlertTitle>
         <AlertDescription>
-          The shipping fee and free-shipping threshold are applied at checkout —
+          The door delivery price and free-delivery threshold are applied at checkout —
           the server recalculates every order from these values, so changes take
           effect on the next order. The VAT rate here is only the default for new
           products; each product carries its own VAT setting.

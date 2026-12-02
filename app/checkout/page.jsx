@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
-import { CircleAlert, Loader2, MessageCircle, RotateCw, Store, Truck } from "lucide-react"
+import { CircleAlert, Loader2, MapPin, MessageCircle, RotateCw, Store, Truck } from "lucide-react"
 import { formatNaira } from "@/lib/pricing"
 import { NIGERIAN_STATES, formatAddress } from "@/lib/nigeria"
 
@@ -20,6 +20,8 @@ import {
   FieldDescription,
   FieldGroup,
   FieldLabel,
+  FieldLegend,
+  FieldSet,
   FieldTitle,
 } from "@/components/ui/field"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -58,6 +60,42 @@ function MethodOption({ value, id, icon: Icon, title, description }) {
   )
 }
 
+// A store to collect from: name, where it is and its pickup fee, with the
+// store for the customer's area marked so the suggestion is visible but not
+// forced.
+function StoreOption({ store, suggested }) {
+  const id = `store-${store.id}`
+  const fee = Number(store.fee) || 0
+  return (
+    <FieldLabel
+      htmlFor={id}
+      className="cursor-pointer has-[[data-state=checked]]:border-primary has-[[data-state=checked]]:bg-primary/5"
+    >
+      <Field orientation="horizontal">
+        <Store className="size-5 shrink-0 text-primary" aria-hidden="true" />
+        <FieldContent>
+          <FieldTitle className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            {store.name}
+            {suggested && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
+                <MapPin className="size-3" aria-hidden="true" />
+                Your area
+              </span>
+            )}
+          </FieldTitle>
+          <FieldDescription>
+            {[store.address, store.city].filter(Boolean).join(", ")}
+            <span className="block font-medium tabular-nums text-foreground">
+              {fee > 0 ? `${formatNaira(fee)} pickup fee` : "Free pickup"}
+            </span>
+          </FieldDescription>
+        </FieldContent>
+        <RadioGroupItem value={store.id} id={id} />
+      </Field>
+    </FieldLabel>
+  )
+}
+
 export default function CheckoutPage() {
   const router = useRouter()
   const { toast } = useToast()
@@ -90,7 +128,8 @@ export default function CheckoutPage() {
   // picks their STATE first; the state decides how door delivery is priced:
   //   fixed  choose an area and pay its price now (Oyo/Ibadan)
   //   quote  order now; the delivery fee is agreed by call or WhatsApp
-  // In a fixed state the area also decides which store a pickup comes from.
+  // For pickup the area is optional: it only suggests a store (the one it's
+  // assigned to), which the customer can change to any open store.
   const {
     data: options,
     isLoading: optionsLoading,
@@ -122,20 +161,32 @@ export default function CheckoutPage() {
   //   delivery, fixed state   required — it's the price
   //   delivery, quote state   required if the state has a list, else the
   //                           customer types their town
-  //   pickup, fixed state     required — it decides the store
+  //   pickup, fixed state     optional — it suggests the nearest store
   //   pickup, quote state     not asked; they choose the store
   const askArea = Boolean(state) && stateAreas.length > 0 && (method === "delivery" || fixedState)
+  const areaRequired = askArea && method === "delivery"
   const askTown = method === "delivery" && Boolean(state) && !fixedState && stateAreas.length === 0
   const isQuoteState = method === "delivery" && Boolean(state) && !fixedState
 
+  // The store: the customer's own pick, else their area's store, else the
+  // only one. Changing the area clears their pick, so it follows the area
+  // until they choose otherwise.
   const pickupStore =
     method === "pickup"
-      ? areaStore ||
-        stores.find((st) => st.id === delivery.pickupPointId) ||
+      ? stores.find((st) => st.id === delivery.pickupPointId) ||
+        areaStore ||
         (stores.length === 1 ? stores[0] : null)
       : null
-  const needsStoreChoice =
-    method === "pickup" && Boolean(state) && (!askArea || Boolean(area)) && !areaStore && stores.length > 1
+  // With more than one store the list is always shown, so the suggestion can
+  // be overridden.
+  const showStoreList = method === "pickup" && Boolean(state) && stores.length > 1
+  const needsStoreChoice = showStoreList && !pickupStore
+
+  // Per-item door delivery (036): the area's price for every item.
+  const perItem = options?.feeMode === "per_item"
+  const quoteLines = items
+    .filter((i) => !i.unavailable)
+    .map((i) => ({ id: i.id, quantity: i.quantity }))
 
   // Typing a town re-quotes, but not on every keystroke.
   const town = (shippingInfo.city || "").trim()
@@ -143,7 +194,7 @@ export default function CheckoutPage() {
 
   const quoteReady =
     Boolean(state) &&
-    (!askArea || Boolean(area)) &&
+    (!areaRequired || Boolean(area)) &&
     (!askTown || Boolean(debouncedTown)) &&
     (method === "delivery" || Boolean(pickupStore))
 
@@ -160,6 +211,9 @@ export default function CheckoutPage() {
       areaId: area?.id,
       city: askTown ? debouncedTown : null,
       pickupPointId: pickupStore?.id,
+      // Only door delivery in a fixed state counts the cart; sending it
+      // otherwise would re-quote for nothing on every change.
+      lines: method === "delivery" && fixedState && perItem ? quoteLines : [],
     },
     { enabled: quoteReady && !optionsLoading }
   )
@@ -297,7 +351,7 @@ export default function CheckoutPage() {
     email: !shippingInfo.email,
     phone: !shippingInfo.phone,
     state: !state,
-    area: askArea && !area,
+    area: areaRequired && !area,
     town: askTown && !town,
     address: method === "delivery" && !shippingInfo.address,
     store: needsStoreChoice && !pickupStore,
@@ -314,9 +368,7 @@ export default function CheckoutPage() {
         description: missing.state
           ? "Choose your state first."
           : missing.area
-          ? method === "pickup"
-            ? "Choose your area so we know which store to send your order to."
-            : "Choose your area so we can work out delivery."
+          ? "Choose your area so we can work out delivery."
           : missing.store
             ? "Choose the store you'll collect from."
             : "Fill in the fields marked in red.",
@@ -370,11 +422,17 @@ export default function CheckoutPage() {
   const deliveryNote = (() => {
     if (!state) return "Choose your state to see how delivery works"
     if (method === "pickup") {
-      if (askArea && !area) return "Choose your area to see your store"
       return pickupStore ? `Collect from ${pickupStore.name}` : "Choose a store"
     }
     if (askArea && !area) return "Choose your area to see the price"
     if (feeToAgree) return "We'll call or WhatsApp you to agree it"
+    // Per item (036): show the sum, so the fee explains itself.
+    if (area && deliveryKnown && quote.fee_mode === "per_item" && quote.units) {
+      const n = `${quote.units} ${quote.units === 1 ? "item" : "items"}`
+      return quote.custom
+        ? `To ${area.name}: priced per item, ${n}`
+        : `To ${area.name}: ${formatNaira(quote.rate)} × ${n}`
+    }
     if (area) return `To ${area.name}, ${area.city}`
     return null
   })()
@@ -475,7 +533,7 @@ export default function CheckoutPage() {
                         ? `${stores[0].name}, ${
                             Number(stores[0].fee) > 0 ? `${formatNaira(stores[0].fee)} fee` : "free"
                           }`
-                        : "From the store nearest your area"
+                        : "Choose any of our stores"
                     }
                   />
                 </RadioGroup>
@@ -590,7 +648,9 @@ export default function CheckoutPage() {
 
                 {askArea && (
                   <Field data-invalid={invalid("area") || undefined}>
-                    <FieldLabel htmlFor="area">Your area *</FieldLabel>
+                    <FieldLabel htmlFor="area">
+                      {method === "pickup" ? "Your area (optional)" : "Your area *"}
+                    </FieldLabel>
                     <AreaPicker
                       id="area"
                       value={area?.id || ""}
@@ -599,13 +659,16 @@ export default function CheckoutPage() {
                       stores={stores}
                       method={method}
                       showPrices={fixedState}
+                      perItem={perItem}
                       invalid={invalid("area")}
                     />
                     <FieldDescription>
                       {method === "pickup"
-                        ? "We'll send your order to the store nearest your area."
+                        ? "We'll suggest the store nearest your area. You can still choose any store."
                         : fixedState
-                          ? "The delivery price depends on your area."
+                          ? perItem
+                            ? "Delivery is charged per item, at your area's price."
+                            : "The delivery price depends on your area."
                           : "Choose the area nearest you."}
                     </FieldDescription>
                   </Field>
@@ -644,25 +707,27 @@ export default function CheckoutPage() {
 
                 {method === "pickup" ? (
                   <>
-                    {needsStoreChoice && (
-                      <Field data-invalid={invalid("store") || undefined}>
-                        <FieldLabel htmlFor="pickup-point">Store *</FieldLabel>
-                        <Select
+                    {showStoreList && (
+                      <FieldSet data-invalid={invalid("store") || undefined}>
+                        <FieldLegend variant="label">Store to collect from *</FieldLegend>
+                        {areaStore && (
+                          <FieldDescription>
+                            {pickupStore?.id === areaStore.id
+                              ? `${areaStore.name} is the store for ${area.name}. Choose another if it suits you better.`
+                              : `${areaStore.name} is the store for ${area.name}.`}
+                          </FieldDescription>
+                        )}
+                        <RadioGroup
                           value={pickupStore?.id || ""}
                           onValueChange={(v) => updateDelivery({ pickupPointId: v })}
+                          className="grid gap-3 sm:grid-cols-2"
+                          aria-invalid={invalid("store") || undefined}
                         >
-                          <SelectTrigger id="pickup-point" aria-invalid={invalid("store") || undefined}>
-                            <SelectValue placeholder="Choose a store" />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {stores.map((st) => (
-                              <SelectItem key={st.id} value={st.id}>
-                                {st.name}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      </Field>
+                          {stores.map((st) => (
+                            <StoreOption key={st.id} store={st} suggested={st.id === areaStore?.id} />
+                          ))}
+                        </RadioGroup>
+                      </FieldSet>
                     )}
                     {pickupStore && (
                       <>

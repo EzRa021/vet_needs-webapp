@@ -209,6 +209,8 @@ export async function POST(request) {
       areaId: isUuid(delivery?.areaId) ? delivery.areaId : null,
       city: typeof shippingInfo.city === 'string' ? shippingInfo.city : null,
       pickupPointId: isUuid(delivery?.pickupPointId) ? delivery.pickupPointId : null,
+      // Counted when the shop charges door delivery per item (036).
+      lines: orderItems.map((i) => ({ id: i.id, quantity: i.quantity })),
     })
     if (!quote.ok) {
       // The checkout shows the same reason before the button is pressed, so
@@ -260,7 +262,8 @@ export async function POST(request) {
 
     // How the fee was worked out, frozen on the order. Staff see it on the
     // order page; editing prices later never rewrites it.
-    //   pricing 'fixed'  fee is the area's price, charged now
+    //   pricing 'fixed'  fee is the area's price, charged now — once, or per
+    //                    item (fee_mode, rate, units; 036)
     //   pricing 'quote'  fee is null: staff agree it by call/WhatsApp (031)
     const deliverySnapshot = {
       method,
@@ -271,6 +274,9 @@ export async function POST(request) {
             pricing: quote.pricing,
             town: quote.town,
             fee: quote.pricing === 'quote' ? null : quote.fee,
+            ...(quote.pricing === 'fixed'
+              ? { fee_mode: quote.feeMode, rate: quote.rate, units: quote.units, custom: quote.custom }
+              : {}),
             landmark: landmark || null,
           }
         : {

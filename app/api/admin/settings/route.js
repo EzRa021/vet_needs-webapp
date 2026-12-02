@@ -17,6 +17,14 @@ const EDITABLE = {
   // 029: switched from the Delivery page.
   doorstep_delivery_enabled: { type: 'boolean', label: 'Door delivery' },
   store_pickup_enabled: { type: 'boolean', label: 'Store pickup' },
+  // 036: an area's door-delivery price once per order, or per item. Public:
+  // checkout reads it as the customer.
+  delivery_fee_mode: {
+    type: 'enum',
+    label: 'Door delivery price',
+    values: ['per_order', 'per_item'],
+    isPublic: true,
+  },
   // Private (never is_public): who gets new-order emails. Read by
   // lib/email/staff-alerts.js with the service role.
   order_alert_email: { type: 'emails', label: 'Order alert email' },
@@ -96,6 +104,14 @@ export async function PATCH(request) {
             { status: 400 }
           )
         }
+      } else if (spec.type === 'enum') {
+        if (!spec.values.includes(raw)) {
+          return NextResponse.json(
+            { error: `${spec.label}: choose one of the options.` },
+            { status: 400 }
+          )
+        }
+        value = raw
       } else if (spec.type === 'number') {
         if ((raw === '' || raw === null) && spec.nullable) {
           value = null
@@ -113,7 +129,7 @@ export async function PATCH(request) {
         value = String(raw ?? '').trim().slice(0, 200)
       }
 
-      updates.push({ key, value })
+      updates.push({ key, value, ...(spec.isPublic ? { is_public: true } : {}) })
     }
 
     if (updates.length === 0) {
@@ -148,7 +164,12 @@ export async function PATCH(request) {
     for (const u of updates) {
       const { error } = await auth.supabase
         .from('settings')
-        .upsert({ key: u.key, value: u.value }, { onConflict: 'key' })
+        // A public setting (036) says so on every save, so a row created here
+        // before its migration ran is still readable by checkout.
+        .upsert(
+          { key: u.key, value: u.value, ...(u.is_public ? { is_public: true } : {}) },
+          { onConflict: 'key' }
+        )
       if (error) {
         return NextResponse.json({ error: error.message }, { status: 400 })
       }

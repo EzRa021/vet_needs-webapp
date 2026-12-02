@@ -92,13 +92,18 @@ export const useDeliveryOptions = () =>
       }
       return (await response.json()).data
     },
-    staleTime: 5 * 60 * 1000,
+    // Short, and refreshed when the customer comes back to the tab: a store
+    // opening or the shop switching to per-item pricing (036) shows up while
+    // they're still at checkout.
+    staleTime: 30 * 1000,
+    refetchOnWindowFocus: true,
   })
 
 // TanStack Query Hook - Delivery quote (029, 031): the chosen area's
 // door-delivery price, "to be agreed" in a quote state, or the store's pickup
 // fee. Display-only: create-order works it out again on the server.
-//   input: { method, state, areaId, city, pickupPointId }
+//   input: { method, state, areaId, city, pickupPointId, lines }
+//   lines: [{ id, quantity }] — counted when delivery is charged per item (036)
 //   enabled: false skips the request (nothing chosen yet).
 export const useDeliveryQuote = (input, { enabled = true } = {}) =>
   useQuery({
@@ -109,6 +114,7 @@ export const useDeliveryQuote = (input, { enabled = true } = {}) =>
       input.areaId || '',
       input.city || '',
       input.pickupPointId || '',
+      (input.lines || []).map((l) => `${l.id}:${l.quantity}`).sort().join('|'),
     ],
     enabled,
     queryFn: async () => {
@@ -121,6 +127,7 @@ export const useDeliveryQuote = (input, { enabled = true } = {}) =>
           areaId: input.areaId || null,
           city: input.city || null,
           pickupPointId: input.pickupPointId || null,
+          lines: input.lines || [],
         }),
       })
       if (!response.ok) {
@@ -128,7 +135,13 @@ export const useDeliveryQuote = (input, { enabled = true } = {}) =>
       }
       return (await response.json()).data
     },
-    staleTime: 60 * 1000,
+    // Re-asked whenever the customer returns to the tab, and every minute
+    // while they stay on it, so a price change in the admin (area price,
+    // per-order ↔ per-item) reaches an open checkout. create-order prices the
+    // order again regardless; this keeps what they see in step with it.
+    staleTime: 15 * 1000,
+    refetchOnWindowFocus: 'always',
+    refetchInterval: 60 * 1000,
     // Keep showing the last quote while the next one loads, so the summary
     // doesn't flash empty each time the area changes.
     placeholderData: (previous) => previous,

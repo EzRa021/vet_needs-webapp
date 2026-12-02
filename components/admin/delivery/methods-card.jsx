@@ -1,5 +1,6 @@
 "use client"
 
+import Link from "next/link"
 import { CircleAlert, Store, Truck } from "lucide-react"
 
 import { Switch } from "@/components/ui/switch"
@@ -50,6 +51,7 @@ export default function MethodsCard({ data }) {
   const value = (key) => (settings || []).find((s) => s.key === key)?.value !== false
   const doorOn = value("doorstep_delivery_enabled")
   const pickupOn = value("store_pickup_enabled")
+  const perItem = (settings || []).find((s) => s.key === "delivery_fee_mode")?.value === "per_item"
 
   const { areas, stores } = data
   const shown = areas.filter((a) => a.is_active)
@@ -91,8 +93,15 @@ export default function MethodsCard({ data }) {
               <>
                 Fixed prices in {fixedStates.join(", ")}:{" "}
                 <span className="font-medium text-foreground tabular-nums">{priced}</span> of{" "}
-                <span className="tabular-nums">{inFixed.length}</span> areas priced. Every other
-                state: fee agreed by call or WhatsApp.
+                <span className="tabular-nums">{inFixed.length}</span> areas priced, charged{" "}
+                <span className="font-medium text-foreground">
+                  {perItem ? "per item" : "once per order"}
+                </span>{" "}
+                (
+                <Link href="/admin/settings" className="text-primary underline-offset-4 hover:underline">
+                  change
+                </Link>
+                ). Every other state: fee agreed by call or WhatsApp.
               </>
             ) : (
               "Every state: delivery fee agreed by call or WhatsApp after the order."
