@@ -136,7 +136,7 @@ export default function Header() {
           </span>
           <span className="flex items-center gap-2">
             <span className="h-1.5 w-1.5 rounded-full bg-earth" />
-            Pet food &amp; care, delivered in Ibadan
+            Pet food &amp; care, delivered in Nigeria
           </span>
           <Link href="/shop" className="hidden underline-offset-4 hover:underline md:inline">
             Shop pet food →
