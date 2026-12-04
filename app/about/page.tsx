@@ -99,12 +99,12 @@ export default function AboutPage() {
       <section className="section">
         <div className="container grid items-center gap-10 px-4 md:px-6 lg:grid-cols-2">
           <Reveal
-            className="relative order-2 aspect-[4/3] overflow-hidden rounded-3xl border shadow-card lg:order-1"
+            className="relative order-2 aspect-[3/2] overflow-hidden rounded-3xl border shadow-card lg:order-1"
             direction="right"
           >
             <BrandImage
-              src={`${IMG}/trust-vet-with-dog.jpg`}
-              alt="A vet checking a dog"
+              src={`${IMG}/about-ordering-dog-food.jpg`}
+              alt="A man at home ordering dog food on his phone, his dog sitting beside him"
               fill
               className="object-cover"
               sizes="(max-width: 1024px) 100vw, 50vw"
